@@ -324,6 +324,38 @@ task's own AC/Verify — not scope creep):**
    Hugging Face on first boot, which takes real time.
 Commit: `2b962de`
 
+### E3-T7 — Dashboard (Homepage, port 8080)
+**Status:** DONE
+**AC:** `gethomepage/homepage` pinned; shipped `config/homepage/` lists
+all services with correct links/icons; reads no secrets.
+**Verify:**
+```
+$ curl -fs localhost:8080 -o /dev/null -w "HTTP:%{http_code}\n"
+HTTP:200
+$ curl -s localhost:8080/api/services
+[{"name":"Files & Media","services":[{"name":"FileBrowser","href":"http://localhost:8081",...
+ ... all 7 default services + Portainer, hrefs matching §3 ports exactly]
+```
+**Deviations:**
+- **Real functional bug caught in testing:** Homepage v1.0+ validates
+  the request `Host` header and only allowlists `localhost`/`127.0.0.1`
+  on the container's *internal* port (3000) by default. Our published
+  host port is 8080, so with no fix the dashboard returned HTTP 200 but
+  silently served placeholder "My First Service" content instead of our
+  real `services.yaml` — would have passed a naive `curl -fs` check
+  while being functionally broken. Fixed by adding
+  `HOMEPAGE_ALLOWED_HOSTS` (new var, not in plan §3's minimum list, but
+  necessary — LAN access from other devices is a first-class use case
+  here) to `.env.example`; confirmed fixed via `/api/services` returning
+  real data.
+- Homepage needs write access to its own config dir (writes `logs/`,
+  auto-creates `kubernetes.yaml`/`docker.yaml` if missing) — tried a
+  read-only mount first since `config/` is meant to be static
+  repo-shipped content per plan §3, but that throws `ENOENT` on
+  startup. Kept the mount read-write; gitignored the runtime-written
+  paths instead.
+Commit: `2cef941`
+
 ## EPIC 2 — Core compose infrastructure
 
 ### E2-T1 — Networks & conventions
