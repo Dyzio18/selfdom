@@ -113,6 +113,15 @@ restoring, re-pull what you need:
 docker compose exec ollama ollama pull llama3.2
 ```
 
+**If extraction itself fails partway** (disk full, process killed) —
+unlike `backup.sh`, `restore.sh` does **not** automatically restart the
+stack afterward. This is deliberate: auto-restarting could bring services
+up against a silently half-extracted `DATA_ROOT`, which is worse than
+stopping and letting you inspect it first for a disaster-recovery
+operation. Check `DATA_ROOT` by hand, then either re-run `restore.sh
+--force` from the same archive or start the stack manually once you're
+satisfied the data looks right.
+
 ## Migrating to a new host
 
 1. On the old host, take a fresh backup (include `--full` if you don't want

@@ -99,10 +99,12 @@ docker compose up -d
 Everything that matters lives under `DATA_ROOT`. Back up that one directory and you can rebuild your entire kingdom on any machine:
 
 ```bash
-docker compose down
-tar -czf selfdom-backup-$(date +%F).tar.gz $DATA_ROOT
-docker compose up -d
+./scripts/backup.sh
 ```
+
+Stops the stack for a consistent snapshot, archives `DATA_ROOT`, restarts the
+stack, and prints a ready-to-paste daily cron line. See
+[docs/BACKUP.md](docs/BACKUP.md) for restore and migration steps.
 
 ## Roadmap
 
