@@ -768,3 +768,32 @@ renamed its docs to `.mdx`); Jellyfin hardware-acceleration doc link
 confirmed reachable.
 **Deviations:** none from plan AC.
 Commit: `docs: add docs/CONFIGURATION.md`
+
+### E6-T3 — `docs/BACKUP.md`
+**Status:** DONE
+**AC:** backup/restore walkthrough, what's excluded, migration to new host.
+**Verify (full backup -> restore -> simulated migration, live):**
+```
+$ ./scripts/backup.sh --output-dir ~/selfdom-clean-test/backups
+Backup complete: .../selfdom-backup-2026-07-23.tar.gz (817M)
+$ ./scripts/restore.sh <archive>          # non-empty DATA_ROOT
+ERROR: ... is not empty — refusing to overwrite.
+$ # pointed DATA_ROOT at a fresh empty dir (~/selfdom-migrated-host) to
+$ # simulate "new host", restored:
+$ ./scripts/restore.sh <archive>
+Restore complete.
+$ curl -X POST localhost:8081/api/login -d '{"username":"admin","password":"<reset pw>"}'
+HTTP 200   # FileBrowser credentials survived migration
+$ docker compose exec ollama ollama list
+(empty)    # confirms --full was NOT used and models were correctly excluded
+$ curl -u admin:*** localhost:8000/api/documents/
+{"count":0,...}   # paperless survived with correct .env-sourced admin creds
+```
+**Real finding while writing this doc:** `scripts/backup.sh` archives
+`DATA_ROOT` only — it does **not** back up `.env` (lives at repo root) or
+`MEDIA_ROOT` (deliberately out of scope — media libraries are typically
+much larger and usually backed up by other means). Neither omission is a
+bug, but neither was previously documented anywhere; `docs/BACKUP.md` now
+calls both out explicitly under "What's backed up — and what isn't" so a
+migration doesn't silently lose secrets or media.
+Commit: `docs: add docs/BACKUP.md`
