@@ -1,12 +1,15 @@
 x-common: &common
   restart: unless-stopped
-  environment:
-    TZ: ${TZ}
   logging:
     driver: json-file
     options:
       max-size: "10m"
       max-file: "3"
+# NOTE: x-common intentionally carries no `environment:` key. YAML merge
+# (`<<: *common`) is shallow — a service that also declares its own
+# `environment:` would silently replace, not merge with, one defined here
+# (verified empirically). Every service sets TZ: ${TZ} in its own
+# environment block instead.
 
 networks:
   selfdom:
