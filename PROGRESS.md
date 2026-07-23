@@ -702,3 +702,45 @@ EXIT: 1
 - Added as a CI job (`arm64-manifests`) so the check runs on every PR,
   not just at release time.
 Commit: `596ca79`
+
+## EPIC 6 — Documentation
+
+**Testing approach for the whole epic:** every command in every doc below
+was run for real against a live stack while writing it — not just
+proofread. A clean-directory INSTALL.md walkthrough was done by pointing
+`.env`'s `DATA_ROOT`/`MEDIA_ROOT` at a throwaway directory outside the repo
+(`~/selfdom-clean-test`, not `/tmp` — virtiofs doesn't share `/tmp` into the
+Colima VM), running every documented step verbatim, then restoring the
+original `.env`/stack afterward. Link-checked with the exact CI invocation
+(`docker run lycheeverse/lychee:sha-15f3ba2` with the same args as
+`.github/workflows/ci.yml`) against `./*.md ./docs/**/*.md`.
+
+### E6-T1 — `docs/INSTALL.md`
+**Status:** DONE
+**AC:** prerequisites, step-by-step, first-login creds per service, first
+AI model pull.
+**Verify:**
+```
+$ cp .env.example .env   # then: DATA_ROOT/MEDIA_ROOT -> clean throwaway dir,
+                          # TZ, real secrets via `openssl rand -hex 32/16`
+$ ./scripts/preflight.sh
+Preflight OK — ready for docker compose up.
+$ mkdir -p $MEDIA_ROOT/{movies,tv,music} && docker compose up -d
+$ SMOKE_TIMEOUT=180 ./scripts/smoke-test.sh
+All services healthy. ... 10/10 PASS, ollama PASS "pulled qwen2.5:0.5b"
+SMOKE TEST PASSED
+$ docker compose logs filebrowser | grep 'randomly generated'
+User 'admin' initialized with randomly generated password: OqMz7MW82TfGILbL
+$ docker compose exec ollama ollama pull llama3.2   # README's documented model
+success (2.0 GB, ~42s)
+$ # signup via Open WebUI API (first account -> admin), then chat completion
+{"...,"message":{"role":"assistant","content":"OK"}}   # full offline round-trip
+$ source .env && curl -X POST localhost:8000/api/token/ -d '{"username":"...","password":"..."}'
+{"token":"f0458155..."}   # .env admin creds work
+```
+**Deviations:** none from plan AC. Documents both `llama3.2` (matches
+README's already-published quick-start promise) and `qwen2.5:0.5b` (what
+CI/smoke-test actually uses, for RAM-constrained hosts) as first-model
+options, rather than picking only one — avoids contradicting README while
+staying honest about what's cheapest to test with.
+Commit: `docs: add docs/INSTALL.md`
