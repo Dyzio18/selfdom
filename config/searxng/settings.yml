@@ -1,0 +1,21 @@
+# Selfdom SearXNG configuration.
+# secret_key below is a placeholder — the container overwrites it at
+# startup from the SEARXNG_SECRET environment variable (set in .env).
+
+use_default_settings: true
+
+general:
+  debug: false
+  instance_name: "Selfdom Search"
+
+search:
+  safe_search: 0
+  autocomplete: "duckduckgo"
+  formats:
+    - html
+    - json
+
+server:
+  secret_key: "ultrasecretkey"
+  limiter: true
+  image_proxy: true
