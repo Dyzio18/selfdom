@@ -50,7 +50,7 @@ Backup complete: ./selfdom-backup-2026-07-23.tar.gz (817M)
 Note: Ollama model blobs were excluded (re-pull with 'ollama pull'; use --full to include them).
 
 Daily backup (RPO <= 24h) — paste into 'crontab -e':
-30 3 * * * cd /path/to/selfdom && ./scripts/backup.sh --output-dir /path/to/selfdom >> /path/to/selfdom/backup.log 2>&1
+30 3 * * * cd '/path/to/selfdom' && ./scripts/backup.sh --output-dir '/path/to/selfdom' >> '/path/to/selfdom'/backup.log 2>&1
 Restarting stack...
 ```
 

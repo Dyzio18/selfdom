@@ -120,5 +120,5 @@ fi
 cat <<EOF
 
 Daily backup (RPO <= 24h) — paste into 'crontab -e':
-30 3 * * * cd $PWD && ./scripts/backup.sh --output-dir $output_dir >> $PWD/backup.log 2>&1
+30 3 * * * cd '$PWD' && ./scripts/backup.sh --output-dir '$output_dir' >> '$PWD'/backup.log 2>&1
 EOF
