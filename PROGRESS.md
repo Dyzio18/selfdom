@@ -574,3 +574,55 @@ ollama SKIP / open-webui SKIP (profile 'ai' inactive) → PASSED
 - Shell-env `COMPOSE_PROFILES` deliberately wins over `.env` (matches
   compose's own precedence), verified with the core-mode run above.
 Commit: `6311fd8`
+
+## EPIC 5 — CI/CD
+
+**Scope honesty for the whole epic:** no pushes to any remote were made in
+this session, so **no real GitHub Actions run has been observed** — "CI
+green on main" remains UNVERIFIED until someone pushes. What *was*
+verified locally: workflow YAML validity (`actionlint` 1.7.7, zero
+findings), and every step's equivalent shell command executed for real on
+this host with pasted output below.
+
+### E5-T1 — GitHub Actions: static checks
+**Status:** DONE (locally verified; real Actions run pending push)
+**AC:** workflow on PR + main: `docker compose config -q` (with
+`.env.example` as env), shellcheck on `scripts/*.sh`, gitleaks, markdown
+link check; grep step failing CI on `:latest` (G2 automated).
+**Verify (local equivalents of each step):**
+```
+$ docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.7; echo $?
+0                                    # workflow parses clean
+$ grep -nE 'image:.*:latest' compose.yaml || echo "no :latest (good)"
+no :latest (good)
+$ sed 's|jellyfin:10.11.11|jellyfin:latest|' compose.yaml > /tmp-scratch/...
+$ grep -nE 'image:.*:latest' <that file>
+53:    image: jellyfin/jellyfin:latest    # guard correctly FAILS
+$ docker compose --env-file .env.example config -q && echo OK
+OK
+$ shellcheck scripts/*.sh && echo OK
+OK
+$ gitleaks detect --source .
+34 commits scanned. no leaks found
+$ docker run ... lycheeverse/lychee:sha-15f3ba2 <same args as workflow>
+23 Total ... 22 OK ... 0 Errors ... 1 Excluded
+```
+**Deviations:**
+- Action versions verified live via GitHub API (G10):
+  `actions/checkout@v7.0.1`, `gitleaks/gitleaks-action@v3.0.0`,
+  `lycheeverse/lychee-action@v2.9.0` — all current latest releases,
+  pinned to exact tags.
+- Link checker scans `./*.md` + `./docs/**/*.md` (not `./**/*.md`) —
+  a bare recursive glob swept up untracked `data/` runtime files during
+  local testing; CI checkouts wouldn't have them but the tracked-docs
+  scope is the AC's actual intent and is deterministic.
+- `docs.paperless-ngx.com` serves HTTP 403 to any non-browser client
+  (CDN bot protection, confirmed via curl with and without a browser
+  UA) — excluded by URL rather than accepting 403 globally.
+- **Real README bug found by the link checker:** the Self-Hosted badge
+  was `[![...](...)]()` — empty link target. Fixed as a separate
+  `fix(readme)` commit `9e418e9`.
+- The `:latest`-in-a-test-branch verification was done against a sed'd
+  copy of compose.yaml (guard step's exact grep, pasted above) instead
+  of a throwaway branch — same evidence, no branch litter.
+Commit: `26664ee` (workflow), `9e418e9` (README fix)
