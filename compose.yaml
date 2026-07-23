@@ -1,0 +1,309 @@
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+# NOTE: x-common intentionally carries no `environment:` key. YAML merge
+# (`<<: *common`) is shallow — a service that also declares its own
+# `environment:` would silently replace, not merge with, one defined here
+# (verified empirically). Every service sets TZ: ${TZ} in its own
+# environment block instead.
+
+networks:
+  selfdom:
+    name: selfdom
+  selfdom-internal:
+    name: selfdom-internal
+    internal: true
+
+# Port & volume contract (plan §3 — enforced per-service as they're added):
+#   - Only the published ports listed in plan §3 may be exposed on the host.
+#   - Every service's persistent state is a bind mount under
+#     ${DATA_ROOT}/<service> (or ${MEDIA_ROOT} for media) — no anonymous
+#     volumes anywhere in this file.
+#   - db/redis/ollama attach to selfdom-internal only and publish no ports.
+services:
+  filebrowser:
+    <<: *common
+    image: filebrowser/filebrowser:v2.63.18-s6
+    container_name: selfdom-filebrowser
+    environment:
+      TZ: ${TZ}
+      PUID: ${PUID}
+      PGID: ${PGID}
+    ports:
+      - "8081:80"
+    volumes:
+      - ${DATA_ROOT}/filebrowser/database:/database
+      - ${DATA_ROOT}/filebrowser/config:/config
+      - ${MEDIA_ROOT}:/srv
+    networks:
+      - selfdom
+    healthcheck:
+      test: ["CMD-SHELL", "/healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  jellyfin:
+    <<: *common
+    image: jellyfin/jellyfin:10.11.11
+    container_name: selfdom-jellyfin
+    user: "${PUID}:${PGID}"
+    environment:
+      TZ: ${TZ}
+    ports:
+      - "8096:8096"
+    volumes:
+      - ${DATA_ROOT}/jellyfin/config:/config
+      - ${DATA_ROOT}/jellyfin/cache:/cache
+      - ${MEDIA_ROOT}/movies:/media/movies:ro
+      - ${MEDIA_ROOT}/tv:/media/tv:ro
+    networks:
+      - selfdom
+    # Hardware acceleration is NOT enabled by default (no /dev/dri passthrough).
+    # See docs/CONFIGURATION.md for the optional opt-in.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8096/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  navidrome:
+    <<: *common
+    image: deluan/navidrome:0.63.2
+    container_name: selfdom-navidrome
+    user: "${PUID}:${PGID}"
+    environment:
+      TZ: ${TZ}
+      ND_SCANSCHEDULE: 1h
+    ports:
+      - "4533:4533"
+    volumes:
+      - ${DATA_ROOT}/navidrome:/data
+      - ${MEDIA_ROOT}/music:/music:ro
+    networks:
+      - selfdom
+    healthcheck:
+      # busybox wget — the navidrome image ships no curl.
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4533/ping || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # Paperless broker. Upstream's own current reference compose uses Valkey
+  # (Linux-Foundation-governed open-source Redis fork) instead of Redis —
+  # see PROGRESS.md E3-T4 for the full G10 deviation note. Service name
+  # kept as paperless-redis per plan §3; Valkey speaks the Redis protocol
+  # so PAPERLESS_REDIS=redis://paperless-redis:6379 is unaffected.
+  paperless-redis:
+    <<: *common
+    image: valkey/valkey:9.1.1-alpine
+    container_name: selfdom-paperless-redis
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - ${DATA_ROOT}/paperless/redis:/data
+    networks:
+      - selfdom-internal
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  paperless-db:
+    <<: *common
+    image: postgres:18.4-alpine
+    container_name: selfdom-paperless-db
+    environment:
+      TZ: ${TZ}
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${PAPERLESS_DB_PASSWORD}
+    volumes:
+      - ${DATA_ROOT}/paperless/db:/var/lib/postgresql
+    networks:
+      - selfdom-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paperless -d paperless"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  paperless:
+    <<: *common
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.0.0
+    container_name: selfdom-paperless
+    depends_on:
+      paperless-db:
+        condition: service_healthy
+      paperless-redis:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ}
+      USERMAP_UID: ${PUID}
+      USERMAP_GID: ${PGID}
+      PAPERLESS_REDIS: redis://paperless-redis:6379
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_DBHOST: paperless-db
+      PAPERLESS_DBNAME: paperless
+      PAPERLESS_DBUSER: paperless
+      PAPERLESS_DBPASS: ${PAPERLESS_DB_PASSWORD}
+      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY}
+      PAPERLESS_OCR_LANGUAGE: ${PAPERLESS_OCR_LANGUAGE}
+      PAPERLESS_ADMIN_USER: ${PAPERLESS_ADMIN_USER}
+      PAPERLESS_ADMIN_PASSWORD: ${PAPERLESS_ADMIN_PASSWORD}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ${DATA_ROOT}/paperless/data:/usr/src/paperless/data
+      - ${DATA_ROOT}/paperless/media:/usr/src/paperless/media
+      - ${DATA_ROOT}/paperless/export:/usr/src/paperless/export
+      - ${DATA_ROOT}/paperless/consume:/usr/src/paperless/consume
+    networks:
+      - selfdom
+      - selfdom-internal
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-S", "-L", "--max-time", "2", "http://localhost:8000"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  searxng:
+    <<: *common
+    image: searxng/searxng:2026.7.22-ef8f6470e
+    container_name: selfdom-searxng
+    environment:
+      TZ: ${TZ}
+      SEARXNG_SECRET: ${SEARXNG_SECRET}
+    ports:
+      - "8888:8080"
+    volumes:
+      - ./config/searxng:/etc/searxng
+      - ${DATA_ROOT}/searxng:/var/cache/searxng
+    networks:
+      - selfdom
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  ollama:
+    <<: *common
+    image: ollama/ollama:0.32.2
+    container_name: selfdom-ollama
+    profiles: ["ai"]
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - ${DATA_ROOT}/ollama:/root/.ollama
+    # Also on `selfdom` (not just selfdom-internal) — with no `ports:`
+    # mapping — so it can reach the internet to pull models. `internal:
+    # true` networks block ALL external traffic by Docker design, which
+    # would make `ollama pull` permanently impossible; see PROGRESS.md
+    # E3-T6 for the full deviation note. Membership in a non-internal
+    # network does NOT publish anything to the host — that requires an
+    # explicit `ports:` entry, which this service deliberately has none
+    # of, so it stays unreachable from the LAN/host either way.
+    networks:
+      - selfdom
+      - selfdom-internal
+    # GPU passthrough is NOT enabled by default (CPU inference only).
+    # See docs/CONFIGURATION.md for the optional opt-in.
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+
+  open-webui:
+    <<: *common
+    image: ghcr.io/open-webui/open-webui:v0.10.2
+    container_name: selfdom-open-webui
+    profiles: ["ai"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ}
+      OLLAMA_BASE_URL: http://ollama:11434
+      # G13 — disable Open WebUI's upstream telemetry/analytics.
+      ANONYMIZED_TELEMETRY: "False"
+      DO_NOT_TRACK: "True"
+      SCARF_NO_ANALYTICS: "True"
+    ports:
+      - "3000:8080"
+    volumes:
+      - ${DATA_ROOT}/open-webui:/app/backend/data
+    networks:
+      - selfdom
+      - selfdom-internal
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  homepage:
+    <<: *common
+    image: ghcr.io/gethomepage/homepage:v1.13.2
+    container_name: selfdom-homepage
+    environment:
+      TZ: ${TZ}
+      HOMEPAGE_ALLOWED_HOSTS: ${HOMEPAGE_ALLOWED_HOSTS}
+    ports:
+      - "8080:3000"
+    volumes:
+      - ./config/homepage:/app/config
+    networks:
+      - selfdom
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # OPTIONAL — profile "management", off by default. Mounts docker.sock,
+  # which grants root-equivalent host access; see docs/CONFIGURATION.md
+  # for the explicit warning (BRD NFR-S5).
+  portainer:
+    <<: *common
+    # -alpine variant (not the default scratch-based image) deliberately:
+    # the plain image ships only the portainer binary with no shell at
+    # all, making a compose healthcheck (G5) impossible to implement.
+    # Confirmed by inspecting the image filesystem — no /bin, no shell,
+    # nothing but the static binary. The alpine variant is the same
+    # Portainer CE, just packaged with a shell + wget for this purpose.
+    image: portainer/portainer-ce:2.39.5-alpine
+    container_name: selfdom-portainer
+    profiles: ["management"]
+    command: ["--no-analytics"]
+    environment:
+      TZ: ${TZ}
+    ports:
+      - "9443:9443"
+    volumes:
+      - ${DATA_ROOT}/portainer:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - selfdom
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-check-certificate -qO- https://localhost:9443 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s

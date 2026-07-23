@@ -1,0 +1,40 @@
+---
+# Selfdom dashboard links. "localhost" works when browsing from the
+# Docker host itself — for other devices on your LAN, replace it with
+# your server's LAN IP or hostname (see docs/CONFIGURATION.md).
+
+- Files & Media:
+    - FileBrowser:
+        href: http://localhost:8081
+        description: Browse, upload, and share files
+        icon: filebrowser.png
+    - Jellyfin:
+        href: http://localhost:8096
+        description: Movies & TV streaming
+        icon: jellyfin.png
+    - Navidrome:
+        href: http://localhost:4533
+        description: Music streaming (Subsonic API)
+        icon: navidrome.png
+
+- Documents & Search:
+    - Paperless-ngx:
+        href: http://localhost:8000
+        description: Scanned documents with OCR and full-text search
+        icon: paperless-ngx.png
+    - SearXNG:
+        href: http://localhost:8888
+        description: Private, tracker-free metasearch
+        icon: searxng.png
+
+- AI:
+    - Open WebUI:
+        href: http://localhost:3000
+        description: Local AI chat (Ollama)
+        icon: open-webui.png
+
+- Management:
+    - Portainer:
+        href: https://localhost:9443
+        description: Container management (optional — profile "management")
+        icon: portainer.png

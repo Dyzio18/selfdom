@@ -1,0 +1,6 @@
+# Normalize line endings; shell scripts must always be LF (CRLF breaks
+# the shebang/execution on Linux, which is where they actually run).
+* text=auto eol=lf
+*.sh text eol=lf
+*.png binary
+*.svg text eol=lf

@@ -1,0 +1,112 @@
+# Selfdom CI — every PR proves the stack is sane (plan EPIC 5).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  static-checks:
+    name: Static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks scans full history
+
+      # Guard G2 automated: no :latest tags, every image explicitly pinned.
+      - name: No :latest / unpinned image tags
+        run: |
+          set -euo pipefail
+          if grep -nE 'image:.*:latest' compose.yaml; then
+            echo "::error::Forbidden ':latest' image tag found in compose.yaml (guard G2)"
+            exit 1
+          fi
+          if grep -nE '^[[:space:]]*image:[[:space:]]*[^:[:space:]]+[[:space:]]*$' compose.yaml; then
+            echo "::error::Unpinned image (no tag) found in compose.yaml (guard G2)"
+            exit 1
+          fi
+          echo "All images pinned, no :latest."
+
+      - name: Validate compose config
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          docker compose config -q
+          echo "compose config OK"
+
+      - name: shellcheck scripts
+        run: shellcheck scripts/*.sh
+
+      - name: gitleaks (no secrets in git)
+        uses: gitleaks/gitleaks-action@v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Markdown link check
+        uses: lycheeverse/lychee-action@v2.9.0
+        with:
+          # localhost/private URLs are the product's own LAN endpoints —
+          # unreachable from CI by design. docs.paperless-ngx.com serves
+          # 403 to any non-browser client (CDN bot protection, verified
+          # with curl) — excluded rather than accepting 403 globally.
+          args: >-
+            --no-progress
+            --exclude-all-private
+            --exclude 'docs\.paperless-ngx\.com'
+            --accept '100..=103,200..=299,302,429'
+            './*.md'
+            './docs/**/*.md'
+          fail: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  smoke-test:
+    name: Smoke test (boot full stack)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Prepare .env
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          # Paperless-ngx v3 refuses the literal 'change-me' placeholder at
+          # boot — generate real throwaway secrets for this run.
+          sed -i "s|^PAPERLESS_SECRET_KEY=.*|PAPERLESS_SECRET_KEY=$(openssl rand -hex 32)|" .env
+          sed -i "s|^PAPERLESS_DB_PASSWORD=.*|PAPERLESS_DB_PASSWORD=$(openssl rand -hex 16)|" .env
+          sed -i "s|^PAPERLESS_ADMIN_PASSWORD=.*|PAPERLESS_ADMIN_PASSWORD=$(openssl rand -hex 16)|" .env
+          sed -i "s|^SEARXNG_SECRET=.*|SEARXNG_SECRET=$(openssl rand -hex 32)|" .env
+          sed -i "s|^DATA_ROOT=.*|DATA_ROOT=$PWD/data|" .env
+          sed -i "s|^MEDIA_ROOT=.*|MEDIA_ROOT=$PWD/media|" .env
+          mkdir -p data media/movies media/tv media/music
+
+      - name: Boot stack
+        run: docker compose up -d
+
+      - name: Run smoke test (model pull skipped on small runners)
+        run: SMOKE_SKIP_MODEL=1 ./scripts/smoke-test.sh
+
+      - name: Collect compose logs
+        if: failure()
+        run: docker compose logs --no-color > compose-logs.txt 2>&1
+
+      - name: Upload logs artifact
+        if: failure()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: compose-logs
+          path: compose-logs.txt
+
+  arm64-manifests:
+    name: arm64 image manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Every pinned image publishes amd64 + arm64
+        run: ./scripts/verify-arm64.sh
