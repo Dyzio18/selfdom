@@ -8,6 +8,10 @@ media/
 # Backups
 *.tar.gz
 
+# Runtime files Homepage writes into its own (shipped) config dir
+config/homepage/logs/
+config/homepage/kubernetes.yaml
+
 # OS junk
 .DS_Store
 Thumbs.db

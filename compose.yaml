@@ -255,3 +255,23 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
+
+  homepage:
+    <<: *common
+    image: ghcr.io/gethomepage/homepage:v1.13.2
+    container_name: selfdom-homepage
+    environment:
+      TZ: ${TZ}
+      HOMEPAGE_ALLOWED_HOSTS: ${HOMEPAGE_ALLOWED_HOSTS}
+    ports:
+      - "8080:3000"
+    volumes:
+      - ./config/homepage:/app/config
+    networks:
+      - selfdom
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
