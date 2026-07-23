@@ -101,3 +101,12 @@ jobs:
         with:
           name: compose-logs
           path: compose-logs.txt
+
+  arm64-manifests:
+    name: arm64 image manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Every pinned image publishes amd64 + arm64
+        run: ./scripts/verify-arm64.sh
