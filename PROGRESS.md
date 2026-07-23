@@ -503,3 +503,33 @@ Re-run (idempotency): same-day archive atomically overwritten
   uids like 999 own e.g. Postgres files); on this macOS/virtiofs host
   everything is host-user-owned so the run needed no sudo.
 Commit: `0c9812e` (feature), `7242ace` (navidrome fix)
+
+### E4-T2 — `scripts/restore.sh`
+**Status:** DONE
+**AC:** takes archive path; refuses to overwrite non-empty `DATA_ROOT`
+without `--force`; restores and starts stack.
+**Verify:**
+```
+$ shellcheck scripts/restore.sh; echo $?
+0
+$ ./scripts/restore.sh backups/selfdom-backup-2026-07-23.tar.gz   # data/ populated
+ERROR: DATA_ROOT=/Users/dyzio/Projects/selfdom/data is not empty — refusing to overwrite.
+       Re-run with --force to extract over the existing data.
+exit: 1
+$ # clean-host simulation: docker compose stop && mv data data.pre-restore
+$ ./scripts/restore.sh backups/selfdom-backup-2026-07-23.tar.gz
+Stopping stack before restore...
+Restoring backups/selfdom-backup-2026-07-23.tar.gz -> .../data ...
+Starting stack...
+Restore complete.
+$ curl -su admin:*** localhost:8000/api/documents/ | python3 -c ...
+count: 1 titles: ['sample']    # the E3-T4 document, present after restore
+$ docker compose ps --format '{{.Name}} {{.Health}}' | sort
+all 10 containers healthy
+```
+**Deviations:** `--force` extracts over existing files but never deletes
+anything (G7 — restore must not destroy data even when forced); a truly
+clean restore is achieved by pointing `DATA_ROOT` at an empty dir, which
+is the documented "clean host" path anyway. Archive readability is
+validated (`tar -tzf`) before the stack is touched.
+Commit: `e3c7dd8`
