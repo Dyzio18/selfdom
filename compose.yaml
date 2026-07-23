@@ -24,4 +24,26 @@ networks:
 #     ${DATA_ROOT}/<service> (or ${MEDIA_ROOT} for media) — no anonymous
 #     volumes anywhere in this file.
 #   - db/redis/ollama attach to selfdom-internal only and publish no ports.
-services: {}
+services:
+  filebrowser:
+    <<: *common
+    image: filebrowser/filebrowser:v2.63.18-s6
+    container_name: selfdom-filebrowser
+    environment:
+      TZ: ${TZ}
+      PUID: ${PUID}
+      PGID: ${PGID}
+    ports:
+      - "8081:80"
+    volumes:
+      - ${DATA_ROOT}/filebrowser/database:/database
+      - ${DATA_ROOT}/filebrowser/config:/config
+      - ${MEDIA_ROOT}:/srv
+    networks:
+      - selfdom
+    healthcheck:
+      test: ["CMD-SHELL", "/healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
