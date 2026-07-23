@@ -626,3 +626,42 @@ $ docker run ... lycheeverse/lychee:sha-15f3ba2 <same args as workflow>
   copy of compose.yaml (guard step's exact grep, pasted above) instead
   of a throwaway branch — same evidence, no branch litter.
 Commit: `26664ee` (workflow), `9e418e9` (README fix)
+
+### E5-T2 — GitHub Actions: smoke test
+**Status:** DONE (locally verified; real Actions run + artifact pending push)
+**AC:** job boots the full stack on ubuntu-latest (model pull skipped via
+`SMOKE_SKIP_MODEL=1`), runs `smoke-test.sh`, uploads `docker compose logs`
+as artifact on failure.
+**Verify (full local simulation of the job, fresh clone + generated secrets):**
+```
+$ docker compose down            # plain down — frees ports, data untouched (G7)
+$ git clone . /Users/dyzio/Projects/selfdom-ci-sim && cd selfdom-ci-sim
+$ cp .env.example .env && sed …  # exact workflow prep: openssl-generated
+                                 # secrets, DATA_ROOT/MEDIA_ROOT under clone
+$ docker compose up -d && SMOKE_SKIP_MODEL=1 ./scripts/smoke-test.sh
+All services healthy.  … all 10 PASS, portainer SKIP …
+INFO: total container RAM (docker stats --no-stream): 1825 MiB
+SMOKE TEST PASSED — all active-profile checks green.
+CI-SIM SMOKE EXIT: 0             # cold boot, empty data dir, like a runner
+$ docker compose stop searxng && SMOKE_SKIP_MODEL=1 SMOKE_TIMEOUT=20 ./scripts/smoke-test.sh
+smoke exit on forced failure: 1
+$ docker compose logs --no-color > compose-logs.txt && wc -l compose-logs.txt
+871 compose-logs.txt (107K)      # the artifact content, non-empty
+$ docker run … rhysd/actionlint:1.7.7; echo $?
+0
+```
+Cleanup: sim clone `docker compose down`, dir removed, main stack
+restarted — all 10 containers healthy again.
+**Deviations:**
+- Workflow generates real throwaway secrets with openssl before boot —
+  paperless-ngx v3.0.0 crash-loops on the literal `change-me`
+  placeholder, so plain `cp .env.example .env` (as E5-T1's config check
+  uses) is not bootable. AC's spirit (stack boots on a runner) requires
+  this; documented in the workflow itself.
+- "Artifact present on a forced failure" verified as: failure path
+  produces the exact file the upload step ships (pasted above). The
+  `actions/upload-artifact@v7.0.1` step itself (version verified live
+  via GitHub API) cannot execute outside real Actions.
+- Local sim used BSD `sed -i ''` where the workflow uses GNU `sed -i`
+  (runner is Linux) — command bodies otherwise identical.
+Commit: `9261802`
