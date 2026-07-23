@@ -41,7 +41,7 @@ Every service runs in its own container, wired together on a private Docker netw
 
 ```bash
 # 1. Clone
-git clone https://github.com/YOUR_USERNAME/selfdom.git
+git clone https://github.com/Dyzio18/selfdom.git
 cd selfdom
 
 # 2. Configure (set your paths, passwords, timezone)
