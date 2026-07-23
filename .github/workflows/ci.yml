@@ -64,3 +64,40 @@ jobs:
           fail: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  smoke-test:
+    name: Smoke test (boot full stack)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Prepare .env
+        run: |
+          set -euo pipefail
+          cp .env.example .env
+          # Paperless-ngx v3 refuses the literal 'change-me' placeholder at
+          # boot — generate real throwaway secrets for this run.
+          sed -i "s|^PAPERLESS_SECRET_KEY=.*|PAPERLESS_SECRET_KEY=$(openssl rand -hex 32)|" .env
+          sed -i "s|^PAPERLESS_DB_PASSWORD=.*|PAPERLESS_DB_PASSWORD=$(openssl rand -hex 16)|" .env
+          sed -i "s|^PAPERLESS_ADMIN_PASSWORD=.*|PAPERLESS_ADMIN_PASSWORD=$(openssl rand -hex 16)|" .env
+          sed -i "s|^SEARXNG_SECRET=.*|SEARXNG_SECRET=$(openssl rand -hex 32)|" .env
+          sed -i "s|^DATA_ROOT=.*|DATA_ROOT=$PWD/data|" .env
+          sed -i "s|^MEDIA_ROOT=.*|MEDIA_ROOT=$PWD/media|" .env
+          mkdir -p data media/movies media/tv media/music
+
+      - name: Boot stack
+        run: docker compose up -d
+
+      - name: Run smoke test (model pull skipped on small runners)
+        run: SMOKE_SKIP_MODEL=1 ./scripts/smoke-test.sh
+
+      - name: Collect compose logs
+        if: failure()
+        run: docker compose logs --no-color > compose-logs.txt 2>&1
+
+      - name: Upload logs artifact
+        if: failure()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: compose-logs
+          path: compose-logs.txt
