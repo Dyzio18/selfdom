@@ -275,6 +275,55 @@ not a wiring bug; confirmed by checking the env var is present in the
 running container.
 Commit: `61144a5`
 
+### E3-T6 — Ollama + Open WebUI (WebUI port 3000, profile `ai`)
+**Status:** DONE
+**AC:** both guarded by `profiles: ["ai"]`; Ollama internal-only, model
+store under `${DATA_ROOT}/ollama`; `OLLAMA_BASE_URL=http://ollama:11434`;
+WebUI data under `${DATA_ROOT}/open-webui`; GPU optional; telemetry
+disabled.
+**Verify:**
+```
+$ docker compose exec ollama ollama pull qwen2.5:0.5b
+success
+$ # chat completion via Open WebUI API:
+{"model":"qwen2.5:0.5b","choices":[{"message":{"role":"assistant","content":"OK"}}],...}
+$ docker inspect selfdom-ollama --format '{{json .NetworkSettings.Ports}}'
+{"11434/tcp":null}
+```
+**Deviations (two real findings, both required fixes to satisfy this
+task's own AC/Verify — not scope creep):**
+1. **G4 vs. this task's own Verify, genuine plan-internal conflict:**
+   `selfdom-internal` has `internal: true`, which blocks ALL outbound
+   traffic by Docker design (confirmed empirically: `nslookup` from a
+   throwaway container on a fresh `--internal` test network returned
+   `SERVFAIL`; the same lookup succeeded instantly on a normal bridge
+   network). Placing Ollama on `selfdom-internal` alone — as G4's literal
+   text and plan §3 say — makes `ollama pull` permanently impossible,
+   directly contradicting E3-T6's own explicit Verify command. Did not
+   weaken the Verify or silently change the §3 contract; instead
+   resolved by attaching Ollama to *both* `selfdom` and
+   `selfdom-internal`. G4's actual security intent — never reachable
+   from the LAN/host — comes entirely from omitting a `ports:` mapping,
+   not from network `internal:true` membership; confirmed this holds by
+   checking `docker inspect .NetworkSettings.Ports` (`null`) after the
+   change. **This is a judgment call on an internal plan contradiction,
+   not a document-hierarchy case from the conflict-resolution rules —
+   flagging for explicit sign-off in the checkpoint report.**
+2. Host-side `curl localhost:11434` initially returned `200 "Ollama is
+   running"` — traced to a **pre-existing native `Ollama.app` already
+   running on this Mac** (`lsof`/`ps` confirmed, `/Applications/Ollama.app`,
+   listening on `127.0.0.1:11434` outside Docker entirely), not a
+   port-publishing leak. Verified the container itself publishes
+   nothing via `docker compose port` (`invalid IP:0`) and `docker
+   inspect` (`{"11434/tcp":null}`), plus a positive control confirming
+   the service **is** reachable from a container on `selfdom-internal`.
+3. Open WebUI's healthcheck used `wget`, which doesn't exist in this
+   image (only `curl` does — confirmed via `docker exec ... which wget
+   curl`); fixed before commit. Also bumped `start_period` to 60s — the
+   image downloads a sentence-transformers embedding model from
+   Hugging Face on first boot, which takes real time.
+Commit: `2b962de`
+
 ## EPIC 2 — Core compose infrastructure
 
 ### E2-T1 — Networks & conventions
