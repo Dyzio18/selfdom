@@ -73,3 +73,53 @@ correctly points users at the in-browser setup wizard (which just waits
 for the page to load, no race), and `scripts/smoke-test.sh` never
 touches this API. Only matters if someone later scripts a fully headless
 Jellyfin bootstrap. No action needed unless that changes.
+
+## From the final code-review pass (fresh-eyes review of the whole diff)
+
+One real bug was found and fixed directly (`scripts/backup.sh`'s printed
+cron line had unquoted paths — would silently mis-parse for any
+`DATA_ROOT`/`--output-dir` containing a space; commit `2912954`). The
+items below were flagged during the same pass but deliberately **not**
+auto-fixed — each has a genuine judgment call a human should make rather
+than a clear-cut bug fix:
+
+### 5. `restore.sh` has no cleanup trap if extraction fails partway
+
+`backup.sh` has an `EXIT` trap that restarts the stack no matter how the
+archive step fails; `restore.sh` doesn't. If `tar -xzf` dies mid-way
+(disk full, killed), the script exits with the stack stopped and
+`DATA_ROOT` possibly half-extracted — no automatic recovery. Deliberately
+not "fixed" by mirroring `backup.sh`'s pattern: auto-restarting here
+could bring services up against silently corrupted/partial data, which
+seems worse than forcing a human to check `DATA_ROOT` first for a
+disaster-recovery operation. A second `restore.sh --force` run doesn't
+compound the damage (it just re-extracts over the partial state). At
+minimum this failure mode should be documented in `docs/BACKUP.md`.
+**Decision needed:** leave as-is (safer default) or add a restart trap
+(more consistent with `backup.sh`)?
+
+### 6. `backup.sh` restarts the *whole* stack, not just what was running
+
+If you manually stopped one service before a cron-triggered backup runs,
+the backup's cleanup restarts it too — silently undoing your manual
+stop. This matches the script's documented behavior ("restarts the
+stack"), so arguably not a bug, just a corner case worth knowing about.
+Not fixed — per-service state tracking adds real complexity (G6) for a
+low-likelihood scenario on a single-operator home server.
+
+### 7. No lock against concurrent `backup.sh` runs
+
+Two overlapping invocations (e.g. a manual run colliding with cron) could
+both write to the same `$archive.partial` path. Not fixed — would need
+`flock`-style locking, a design decision left to a human given G6 and the
+low real-world odds of this happening.
+
+### 8. README's "Backups" section shows raw commands instead of pointing at `scripts/backup.sh`
+
+Safe (no `-v`, no data loss) but inconsistent with the more robust
+tooling built later (atomic write, model-blob exclusion, cron line).
+Not changed because the plan explicitly scoped README.md as
+"already written — use as-is, fix repo URL" only (E1-T2) — rewriting its
+pitch copy is outside any task's mandate so far. **Decision needed:**
+update it to reference `scripts/backup.sh`, or leave as illustrative
+prose?
