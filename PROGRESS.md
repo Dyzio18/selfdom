@@ -456,3 +456,50 @@ how Activity Monitor computes available memory. Linux path (`free -m`
 column 7, "available") — the actual target OS per plan — was correct from
 the start and unaffected.
 Commit: `398bece`
+
+## EPIC 4 — Operations scripts
+
+### E4-T1 — `scripts/backup.sh`
+**Status:** DONE
+**AC:** stops stack, tars `${DATA_ROOT}` to `selfdom-backup-YYYY-MM-DD.tar.gz`,
+restarts stack; `--output-dir` flag; excludes ollama model blobs by default
+(`--full` to include — models re-pullable); prints daily cron line on success.
+**Verify:**
+```
+$ shellcheck scripts/backup.sh; echo $?
+0
+$ ./scripts/backup.sh --output-dir "$PWD/backups"
+Stopping stack for a consistent snapshot...
+Archiving .../data -> .../backups/selfdom-backup-2026-07-23.tar.gz ...
+Backup complete: ... (865M)
+Note: Ollama model blobs were excluded ...
+30 3 * * * cd /Users/dyzio/Projects/selfdom && ./scripts/backup.sh ... >> backup.log 2>&1
+Restarting stack...
+SCRIPT EXIT: 0
+$ tar -tzf backups/selfdom-backup-2026-07-23.tar.gz | grep -c '^\./paperless/'
+1867
+$ tar -tzf ... | grep 'originals/0000001.pdf'
+./paperless/media/documents/originals/0000001.pdf
+$ tar -tzf ... | grep -c 'ollama/models'
+0            # excluded by default; re-run with --full → 3 entries present
+$ docker compose ps --format '{{.Name}} {{.Health}}' | sort
+all 10 containers healthy   # stack restarted and healthy after backup
+```
+Re-run (idempotency): same-day archive atomically overwritten
+(`.partial` + `mv`), exit 0.
+**Deviations:**
+- **Pre-existing latent bug found while bringing the stack up for this
+  task's verify:** Navidrome's healthcheck used `curl`, but the
+  `deluan/navidrome` image ships only busybox `wget` — the container
+  could never report healthy. E3-T3's pasted verification curled from
+  the *host* (which works), so the container-internal check was never
+  actually observed passing. Fixed to `wget -qO-` in a separate
+  `fix:` commit before this task's feature commit (same precedent as
+  `fa53590`). Commit: `7242ace`.
+- Stack restart after backup runs via an EXIT trap, so a failed tar
+  still restarts services; stack is only restarted if it was running
+  when the script began (idempotent on a cold host).
+- Script comment notes sudo may be needed on native Linux (container
+  uids like 999 own e.g. Postgres files); on this macOS/virtiofs host
+  everything is host-user-owned so the run needed no sudo.
+Commit: `0c9812e` (feature), `7242ace` (navidrome fix)
