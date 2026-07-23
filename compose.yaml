@@ -275,3 +275,34 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  # OPTIONAL — profile "management", off by default. Mounts docker.sock,
+  # which grants root-equivalent host access; see docs/CONFIGURATION.md
+  # for the explicit warning (BRD NFR-S5).
+  portainer:
+    <<: *common
+    # -alpine variant (not the default scratch-based image) deliberately:
+    # the plain image ships only the portainer binary with no shell at
+    # all, making a compose healthcheck (G5) impossible to implement.
+    # Confirmed by inspecting the image filesystem — no /bin, no shell,
+    # nothing but the static binary. The alpine variant is the same
+    # Portainer CE, just packaged with a shell + wget for this purpose.
+    image: portainer/portainer-ce:2.39.5-alpine
+    container_name: selfdom-portainer
+    profiles: ["management"]
+    command: ["--no-analytics"]
+    environment:
+      TZ: ${TZ}
+    ports:
+      - "9443:9443"
+    volumes:
+      - ${DATA_ROOT}/portainer:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - selfdom
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-check-certificate -qO- https://localhost:9443 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
