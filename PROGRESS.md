@@ -665,3 +665,40 @@ restarted — all 10 containers healthy again.
 - Local sim used BSD `sed -i ''` where the workflow uses GNU `sed -i`
   (runner is Linux) — command bodies otherwise identical.
 Commit: `9261802`
+
+### E5-T3 — arm64 verification
+**Status:** DONE
+**AC:** image-manifest check — script listing each image; `docker manifest
+inspect` contains `arm64` for every pinned image (option A of the AC;
+no Pi5 hardware in this environment).
+**Verify:**
+```
+$ shellcheck scripts/verify-arm64.sh && echo OK
+OK
+$ ./scripts/verify-arm64.sh
+[ OK ] filebrowser/filebrowser:v2.63.18-s6 — amd64 + arm64 published
+[ OK ] jellyfin/jellyfin:10.11.11 — amd64 + arm64 published
+[ OK ] deluan/navidrome:0.63.2 — amd64 + arm64 published
+[ OK ] valkey/valkey:9.1.1-alpine — amd64 + arm64 published
+[ OK ] postgres:18.4-alpine — amd64 + arm64 published
+[ OK ] ghcr.io/paperless-ngx/paperless-ngx:3.0.0 — amd64 + arm64 published
+[ OK ] searxng/searxng:2026.7.22-ef8f6470e — amd64 + arm64 published
+[ OK ] ollama/ollama:0.32.2 — amd64 + arm64 published
+[ OK ] ghcr.io/open-webui/open-webui:v0.10.2 — amd64 + arm64 published
+[ OK ] ghcr.io/gethomepage/homepage:v1.13.2 — amd64 + arm64 published
+[ OK ] portainer/portainer-ce:2.39.5-alpine — amd64 + arm64 published
+All 11 pinned images publish amd64 + arm64.
+EXIT: 0
+$ # failure path: sandboxed compose.yaml pinning amd64-only mysql:5.5
+[FAIL] mysql:5.5 — missing manifest(s): arm64
+EXIT: 1
+```
+**Deviations:**
+- Script checks **amd64 as well as** arm64 (AC asks only arm64) — v0.1.0
+  claims both architectures, and the extra grep costs nothing.
+- Images are re-verified live against the registries (fresh `docker
+  manifest inspect` per image, nothing pulled), not trusted from the
+  E1–E3 research table — same result: all 11 dual-arch.
+- Added as a CI job (`arm64-manifests`) so the check runs on every PR,
+  not just at release time.
+Commit: `596ca79`
