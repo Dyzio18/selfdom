@@ -15,4 +15,10 @@ networks:
     name: selfdom-internal
     internal: true
 
+# Port & volume contract (plan §3 — enforced per-service as they're added):
+#   - Only the published ports listed in plan §3 may be exposed on the host.
+#   - Every service's persistent state is a bind mount under
+#     ${DATA_ROOT}/<service> (or ${MEDIA_ROOT} for media) — no anonymous
+#     volumes anywhere in this file.
+#   - db/redis/ollama attach to selfdom-internal only and publish no ports.
 services: {}
