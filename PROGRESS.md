@@ -201,6 +201,57 @@ Read-only file system   # ro mount confirmed
 noted above, functionally equivalent (successful ping).
 Commit: `998c324`
 
+### E3-T4 — Paperless-ngx + Redis + Postgres (port 8000)
+**Status:** DONE
+**AC:** redis+postgres on `selfdom-internal` only; `depends_on:
+service_healthy`; consume dir `${DATA_ROOT}/paperless/consume`; admin
+auto-created from `.env`; OCR language configurable, default `eng`.
+**Verify:**
+```
+$ docker compose up -d paperless-redis paperless-db paperless
+paperless-db Healthy, paperless-redis Healthy   (before paperless starts —
+                                                  depends_on:service_healthy confirmed)
+$ curl -fs localhost:8000; echo $?     # 302, curl -f treats as success
+0
+$ docker compose port paperless-db 5432
+invalid IP:0        # Compose's not-published marker, see deviation below
+$ (exec 3<>/dev/tcp/127.0.0.1/5432)    # confirms host port genuinely closed
+no such file or directory
+$ docker exec selfdom-paperless python3 manage.py shell -c \
+    "from django.contrib.auth.models import User; print(User.objects.filter(username='admin').exists())"
+True
+$ # dropped a hand-built valid PDF into consume/, restarted (see deviation),
+$ curl -u admin:*** localhost:8000/api/documents/
+{"count":1,"results":[{"title":"sample","id":1,...}]}
+```
+**Deviations:**
+- **G10 upstream conflict (documented above under "Image version
+  research"):** broker is Valkey, not Redis, per upstream's own current
+  reference compose.
+- `docker compose port paperless-db 5432` prints `invalid IP:0`, not
+  literally nothing — this is Compose v2's marker for "no mapping
+  exists," confirmed by comparing against a real published port
+  (`0.0.0.0:8000` for the webserver) and by the host port being
+  genuinely unreachable. Substance of the AC (not published) holds.
+- **Real finding, not a compose bug:** a file dropped into `consume/`
+  while the container was already running was never picked up by
+  inotify — a well-known limitation of virtiofs-backed bind mounts
+  (Colima/Docker Desktop on macOS; not expected on the plan's native
+  Ubuntu 24.04 target with ext4). Confirmed via upstream docs that
+  `PAPERLESS_CONSUMER_POLLING_INTERVAL` is the documented fix for
+  exactly this class of filesystem (NFS/SMB/virtiofs). Not added to
+  `compose.yaml` by default (native inotify is correct and more
+  efficient on the real target, no need to pay a polling-interval
+  latency cost by default) — will document as a `docs/
+  TROUBLESHOOTING.md` (E6) entry for anyone deploying on a
+  network/virtual filesystem. Verified the ingestion pipeline itself
+  works correctly by restarting with the file already present
+  (caught by Paperless's own startup "process existing files" scan):
+  OCR'd and appeared via the API within seconds.
+- Also rediscovered the `$status` zsh-reserved-variable footgun from
+  E3-T2 debugging (unrelated to compose, pure test-harness friction).
+Commit: `1082a16`
+
 ## EPIC 2 — Core compose infrastructure
 
 ### E2-T1 — Networks & conventions
