@@ -152,6 +152,32 @@ Ownership on `${DATA_ROOT}/filebrowser/{database,config}` confirmed
   FileBrowser feature commit).
 Commit: `e7f2487` (feature), `fa53590` (x-common fix)
 
+### E3-T2 — Jellyfin (port 8096)
+**Status:** DONE
+**AC:** `${MEDIA_ROOT}/movies` and `${MEDIA_ROOT}/tv` mounted read-only;
+config under `${DATA_ROOT}/jellyfin`; hardware acceleration NOT enabled
+by default.
+**Verify:**
+```
+$ curl -fs localhost:8096/health
+Healthy
+$ # Startup wizard via API (Startup/User, Startup/Configuration,
+$ # Startup/RemoteAccess, Startup/Complete) all 204
+$ # Library scan: added Movies library at /media/movies, waited 15s
+$ curl .../Items?Recursive=true&IncludeItemTypes=Movie
+TotalRecordCount: 1
+- sample-movie
+$ docker exec selfdom-jellyfin touch /media/movies/should-fail.txt
+touch: cannot touch '...': Read-only file system   # ro mount confirmed
+```
+**Deviations:** none functionally. Debugging note (not a code issue):
+lost significant time to two testing-only mistakes — shell variables
+(`$TOKEN`) don't persist across separate Bash tool invocations, each is
+a fresh subprocess; and `/Library/VirtualFolders` takes `name`/
+`collectionType`/`paths` as query params, not a JSON body, per the
+live OpenAPI spec at `/api-docs/openapi.json`.
+Commit: `e551294`
+
 ## EPIC 2 — Core compose infrastructure
 
 ### E2-T1 — Networks & conventions
