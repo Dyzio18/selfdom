@@ -397,9 +397,20 @@ exit: 0
 **Deviations:** none.
 Commit: `eb84613`
 
-### E2-T2 — Port & volume contract enforced
-**Status:** DONE (convention established; literal grep check re-verified
-per-service through E3, full check due at checkpoint β)
+### E2-T2 — Port & volume contract enforced — CLOSED OUT at checkpoint β
+**Status:** DONE. Final full-stack check after all of E3:
+```
+$ docker compose config -q
+GLOBAL GATE: PASSES
+$ docker compose config | grep published | sort -u
+3000 4533 8000 8080 8081 8096 8888   # exactly the §3 default-profile set
+$ docker compose --profile management config | grep published | sort -u
+4533 8000 8080 8081 8096 8888 9443   # 9443 added, 8000 edge-agent absent
+$ docker compose config | grep -c '^volumes:'
+0   # no anonymous-volume block anywhere
+```
+Original entry below (convention established at E2, before services
+existed):
 **AC:** compose uses only §3 ports; every service mounts under
 `${DATA_ROOT}/<service>`; no anonymous volumes.
 **Verify:**
