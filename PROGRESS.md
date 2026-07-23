@@ -533,3 +533,44 @@ clean restore is achieved by pointing `DATA_ROOT` at an empty dir, which
 is the documented "clean host" path anyway. Archive readability is
 validated (`tar -tzf`) before the stack is touched.
 Commit: `e3c7dd8`
+
+### E4-T3 — `scripts/smoke-test.sh`
+**Status:** DONE
+**AC:** waits for all healthchecks (timeout 300s), curls every §3
+verification endpoint (skipping inactive-profile services), prints
+per-service PASS/FAIL table + total idle RAM from `docker stats
+--no-stream`, exit 0 only if all active-profile checks pass.
+**Verify:**
+```
+$ shellcheck scripts/smoke-test.sh; echo $?
+0
+$ SMOKE_SKIP_MODEL=1 ./scripts/smoke-test.sh
+All services healthy.
+filebrowser  PASS  http://localhost:8081/health     (…all 10 rows PASS…)
+portainer    SKIP  profile 'management' inactive
+INFO: total container RAM (docker stats --no-stream): 1612 MiB
+SMOKE TEST PASSED — all active-profile checks green.
+SMOKE EXIT: 0
+$ docker compose stop navidrome && SMOKE_SKIP_MODEL=1 SMOKE_TIMEOUT=20 ./scripts/smoke-test.sh
+Timed out waiting for: navidrome
+navidrome  FAIL  container exited/ (not running+healthy)
+SMOKE TEST FAILED — 1 check(s) failed: navidrome
+SMOKE EXIT: 1
+$ ./scripts/smoke-test.sh            # default path, no model present
+ollama  PASS  pulled qwen2.5:0.5b    # exercises the full model path
+$ COMPOSE_PROFILES="" ./scripts/smoke-test.sh
+ollama SKIP / open-webui SKIP (profile 'ai' inactive) → PASSED
+```
+**Deviations:**
+- Added `SMOKE_TIMEOUT` env override (default stays 300 per AC) so the
+  deliberate-failure verification doesn't burn 5 idle minutes; CI uses
+  the default.
+- `SMOKE_SKIP_MODEL=1` (planned in E5-T2's AC, implemented here since
+  this is the script's birth): skips only the model-availability/pull
+  check; `ollama list` liveness is still verified. Default (local) path
+  pulls `qwen2.5:0.5b` if no model is present — exercised live above.
+- `paperless-db`/`paperless-redis` have no host endpoint by design (G4);
+  their row asserts container health instead of a curl.
+- Shell-env `COMPOSE_PROFILES` deliberately wins over `.env` (matches
+  compose's own precedence), verified with the core-mode run above.
+Commit: `6311fd8`
