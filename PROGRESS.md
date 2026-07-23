@@ -72,6 +72,86 @@ Verified: `docker info` → ServerVersion 29.5.2; `docker compose version`
 Working on branch `implement/v0.1.0` (user chose feature branch over
 direct-to-main).
 
+### Image version research (G10 — verified live, not from memory)
+
+All tags below confirmed via Docker Hub API / GitHub Releases API /
+`docker manifest inspect` (amd64 + arm64 confirmed for every image):
+
+| Service | Image:Tag |
+|---|---|
+| FileBrowser | `filebrowser/filebrowser:v2.63.18-s6` (s6 variant needed for PUID/PGID) |
+| Jellyfin | `jellyfin/jellyfin:10.11.11` |
+| Navidrome | `deluan/navidrome:0.63.2` |
+| Paperless-ngx | `ghcr.io/paperless-ngx/paperless-ngx:3.0.0` |
+| Paperless DB | `postgres:18.4-alpine` |
+| Paperless broker | `valkey/valkey:9.1.1-alpine` (see deviation below) |
+| SearXNG | `searxng/searxng:2026.7.22-ef8f6470e` |
+| Ollama | `ollama/ollama:0.32.2` |
+| Open WebUI | `ghcr.io/open-webui/open-webui:v0.10.2` |
+| Homepage | `ghcr.io/gethomepage/homepage:v1.13.2` |
+| Portainer CE | `portainer/portainer-ce:2.39.5` |
+
+**Deviation (G10 — follow upstream on conflict):** plan §3 names the
+Paperless broker service "paperless-redis" (implying Redis). Upstream
+Paperless-ngx's own current official `docker-compose.postgres.yml`
+example now uses `valkey/valkey` instead of `redis` — Valkey is the
+Linux-Foundation-governed open-source fork of Redis, protocol-compatible,
+and avoids Redis Ltd.'s post-7.4 source-available licensing change,
+which fits Selfdom's AGPL/open-source-only stance better anyway. Service
+name kept as `paperless-redis` for contract/naming continuity; image is
+Valkey. `PAPERLESS_REDIS=redis://paperless-redis:6379` still works
+unchanged since Valkey speaks the Redis protocol.
+
+**Note:** paperless-ngx v3.0.0 is a fresh major release (published
+2026-07-22, one day before this work). Checked release notes for
+breaking changes affecting this plan's integration surface (env vars,
+DB config, admin bootstrap, OCR config, Docker layout) — none found;
+changes are internal (dropped Python 3.10, API v1 removal, pre/post
+consume script argument changes, decoupled OCR/archive-file control).
+Proceeding with it as the verified current stable release per G10.
+
+## EPIC 3 — Services
+
+### E3-T1 — FileBrowser (port 8081)
+**Status:** DONE
+**AC:** persists db/config under `${DATA_ROOT}/filebrowser`; serves
+`${MEDIA_ROOT}` as browsable root; runs as `PUID:PGID`.
+**Verify:**
+```
+$ curl -fs localhost:8081/health
+{"status":"OK"}
+$ docker compose ps
+selfdom-filebrowser ... Up (healthy) ... 0.0.0.0:8081->80/tcp
+$ TOKEN=$(curl -sS -X POST localhost:8081/api/login -d '{"username":"admin","password":"<from logs>"}')
+$ curl -H "X-Auth: $TOKEN" -X POST .../api/resources/uploaded.txt --data-binary "uploaded via api"
+HTTP:200
+$ curl -H "X-Auth: $TOKEN" .../api/raw/uploaded.txt
+uploaded via api
+$ cat ./media/uploaded.txt   # host-side file, confirms real bind mount
+uploaded via api
+```
+Ownership on `${DATA_ROOT}/filebrowser/{database,config}` confirmed
+`1000:1000` matching `PUID`/`PGID` in `.env`.
+**Deviations:**
+- Used the `-s6` image variant — the plain `filebrowser/filebrowser`
+  tag does not support `PUID`/`PGID` (confirmed via docs + empirical
+  test); only the LinuxServer.io-based s6 variant does.
+- Admin credentials: FileBrowser generates a random admin password on
+  first boot and prints it to container logs — there is no env var to
+  set a fixed default on this variant. This is upstream's actual
+  documented behavior, not a gap; `docs/INSTALL.md` (E6) will document
+  retrieval via `docker compose logs filebrowser | grep 'randomly
+  generated'`.
+- Found and fixed a real bug in the E2-T1 `x-common` anchor during this
+  task: YAML merge keys are shallow, so a service's own `environment:`
+  block silently replaced (not merged with) `x-common`'s `environment:
+  {TZ}`, losing TZ for every service that sets its own env vars (i.e.
+  nearly all of them). Verified with a throwaway compose file before
+  fixing. `x-common` no longer carries `environment:`; every service
+  sets `TZ` itself. Commit `fa53590` (separate fix commit, before the
+  FileBrowser feature commit).
+Commit: `e7f2487` (feature), `fa53590` (x-common fix)
+
 ## EPIC 2 — Core compose infrastructure
 
 ### E2-T1 — Networks & conventions
