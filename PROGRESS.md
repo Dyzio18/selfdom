@@ -178,6 +178,29 @@ a fresh subprocess; and `/Library/VirtualFolders` takes `name`/
 live OpenAPI spec at `/api-docs/openapi.json`.
 Commit: `e551294`
 
+### E3-T3 — Navidrome (port 4533)
+**Status:** DONE
+**AC:** `${MEDIA_ROOT}/music` read-only; data under
+`${DATA_ROOT}/navidrome`; `ND_SCANSCHEDULE=1h`.
+**Verify:**
+```
+$ curl -fs localhost:4533/ping; echo
+.                     # HTTP 200, body is "." — Navidrome's actual
+                      # ping response, not literal "ok" text; curl -f
+                      # succeeding is what "returns ok" means here
+$ curl -X POST .../auth/createAdmin -d '{"username":"admin",...}'
+HTTP 200, admin created
+$ curl .../rest/search3.view?query=Sample...
+songs found: ['Sample Song']   # auto-scanned on startup, no manual
+                                # trigger needed — indexed a real mp3
+                                # (generated via ffmpeg, ID3-tagged)
+$ docker exec selfdom-navidrome touch /music/should-fail.txt
+Read-only file system   # ro mount confirmed
+```
+**Deviations:** `/ping` body is literally `.`, not the string "ok" —
+noted above, functionally equivalent (successful ping).
+Commit: `998c324`
+
 ## EPIC 2 — Core compose infrastructure
 
 ### E2-T1 — Networks & conventions
