@@ -71,3 +71,67 @@ Verified: `docker info` → ServerVersion 29.5.2; `docker compose version`
 
 Working on branch `implement/v0.1.0` (user chose feature branch over
 direct-to-main).
+
+## EPIC 2 — Core compose infrastructure
+
+### E2-T1 — Networks & conventions
+**Status:** DONE
+**AC:** `selfdom` + `selfdom-internal` (`internal: true`) networks defined;
+top-level `x-common` anchor with `restart: unless-stopped`, `TZ`, logging
+limits (json-file, max-size 10m, max-file 3).
+**Verify:**
+```
+$ docker compose config -q; echo "exit: $?"
+exit: 0
+```
+**Deviations:** none.
+Commit: `eb84613`
+
+### E2-T2 — Port & volume contract enforced
+**Status:** DONE (convention established; literal grep check re-verified
+per-service through E3, full check due at checkpoint β)
+**AC:** compose uses only §3 ports; every service mounts under
+`${DATA_ROOT}/<service>`; no anonymous volumes.
+**Verify:**
+```
+$ docker compose config -q; echo "exit: $?"
+exit: 0
+$ docker compose config | grep -E "published"
+(none — no services defined yet)
+$ docker compose config | grep -A2 "^volumes:"
+(no top-level volumes: block)
+```
+**Deviations:** Plan §5 execution order places E2 *before* E3 (services),
+but this task's literal Verify text presupposes services already exist
+("compose uses only §3 ports"). Plan §5's own checkpoint α definition —
+"empty-but-valid compose boots networks, preflight works" — confirms no
+services are expected yet at this point. Resolved by establishing the
+contract as an explicit, enforced convention (comment block in
+compose.yaml) now, and re-verifying the literal grep-based check against
+real services as each E3 task lands, closing it out fully at checkpoint β.
+Commit: `c2df723`
+
+### E2-T3 — Preflight script
+**Status:** DONE
+**AC:** `scripts/preflight.sh` checks Docker >= 24, Compose v2, free RAM,
+`.env` exists, `DATA_ROOT`/`MEDIA_ROOT` writable, ports from §3 free (only
+for active `COMPOSE_PROFILES`). Clear messages, exit 1 on failure.
+**Verify:**
+```
+$ shellcheck scripts/preflight.sh; echo $?
+0
+$ mv .env /tmp/env-backup && ./scripts/preflight.sh; echo "exit: $?"
+[FAIL] .env not found. Run: cp .env.example .env  (then edit it)
+Preflight FAILED — fix the [FAIL] items above before running docker compose up.
+exit: 1
+$ cp .env.example .env && ./scripts/preflight.sh; echo "exit: $?"
+Preflight OK — ready for docker compose up.
+exit: 0
+```
+**Deviations:** macOS `vm_stat`-based free-RAM fallback initially undercounted
+available memory (only "Pages free", not reclaimable inactive/speculative
+pages) causing false low-RAM failures; fixed to sum all three, matching
+how Activity Monitor computes available memory. Linux path (`free -m`
+column 7, "available") — the actual target OS per plan — was correct from
+the start and unaffected.
+Commit: `398bece`
