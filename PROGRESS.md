@@ -844,3 +844,356 @@ $ gitleaks detect --source .   # git-tracked history only
 ```
 Throwaway test directories (`~/selfdom-clean-test`, `~/selfdom-migrated-host`)
 removed after use; nothing under those paths was ever git-tracked.
+
+## EPIC 7 — Release v0.1.0
+
+### E7-T1 — Release prep: Global Definition of Done (plan §2)
+
+**Status:** DONE (all items real-evidence-verified; two items carry an
+explicit, honest caveat instead of a false "fully verified" claim — see
+inline). No `git tag` created and nothing pushed — tagging/pushing/GitHub
+Release creation is an explicit human-confirmed step outside this task's
+scope.
+
+**Scope honesty up front:** this machine is Apple Silicon macOS running
+the stack under Colima (a real Linux VM, arm64) — not a literal fresh
+Ubuntu 24.04 install, and no push to a remote has ever happened in this
+project, so no real GitHub Actions run has ever been observed. Both
+caveats are called out explicitly below rather than glossed over.
+
+---
+
+**[x] 1. Fresh clone → `cp .env.example .env` → `docker compose up -d` →
+all services healthy within 5 min.**
+
+Not a literal fresh Ubuntu 24.04 VM (none available in this environment)
+— done as the closest honest equivalent: full teardown (`docker compose
+down`, never `-v`), wiped the local gitignored `DATA_ROOT` scratch dir
+(`data/`, not real user data), fresh `.env` from `.env.example` with real
+generated secrets (Paperless v3 refuses literal `change-me`), fresh boot,
+timed to all-healthy. This also happens to be real arm64 execution
+evidence (not just `docker manifest inspect`), cited again under item 9.
+
+```
+$ rm -rf data/*
+$ cp .env.example .env
+$ openssl rand -hex 32/16 -> PAPERLESS_SECRET_KEY / PAPERLESS_DB_PASSWORD /
+  PAPERLESS_ADMIN_PASSWORD; openssl rand -hex 32 -> SEARXNG_SECRET
+$ ./scripts/preflight.sh
+Preflight OK — ready for docker compose up.
+$ docker compose up -d
+BOOT_START: 2026-07-23T02:56:51Z
+...
+ALL_HEALTHY at 2026-07-23T02:57:29Z, elapsed=38s
+selfdom-filebrowser Up (healthy)      selfdom-homepage Up (healthy)
+selfdom-jellyfin Up (healthy)         selfdom-navidrome Up (healthy)
+selfdom-ollama Up (healthy)           selfdom-open-webui Up (healthy)
+selfdom-paperless Up (healthy)        selfdom-paperless-db Up (healthy)
+selfdom-paperless-redis Up (healthy)  selfdom-searxng Up (healthy)
+```
+38s to all 10 containers healthy (well under 5 min). Repeated several
+more times later in this session (post-backup/restore, core-mode boot,
+final full-stack boot) — 21s, 22s, 22s — consistently fast, not a fluke.
+
+---
+
+**[x] 2. Idle RAM (10 min after boot, no LLM loaded, `docker stats
+--no-stream`): full stack < 3.5 GB; core mode < 2 GB.**
+
+The first attempt at the full-stack reading was invalidated and redone:
+the background 10-minute timer started right after a clean boot, but an
+`ollama pull` + Open WebUI chat round-trip (item 4 below) was run
+*during* that same window, so the model was still resident in memory at
+the 10-minute mark (`ollama ps` showed `qwen2.5:0.5b` loaded, "4 minutes
+from now" until unload) — not a valid "no LLM loaded" reading. A second
+attempt was also invalidated mid-run when the backup/restore test (item
+6) stopped and restarted the stack partway through its 10-minute window.
+Redone a third time, full-stack only, with zero Ollama interaction and
+zero stack disturbance for the entire 10-minute window:
+
+```
+FULL STACK (ai profile, default):
+$ docker compose down && docker compose up -d
+all 10 healthy in 22s
+$ date -u; sleep 600; date -u   # 10 min, completely untouched
+2026-07-23T03:27:16Z -> 2026-07-23T03:37:16Z
+$ docker compose exec -T ollama ollama list
+NAME   ID   SIZE   MODIFIED
+(empty — confirms no model pulled/loaded during the window)
+$ docker compose exec -T ollama ollama ps
+(empty — confirms nothing resident in memory)
+$ docker stats --no-stream
+CONTAINER                 MEM USAGE
+selfdom-paperless          546.1MiB
+selfdom-open-webui         685.5MiB
+selfdom-paperless-db        31.41MiB
+selfdom-navidrome           12.05MiB
+selfdom-filebrowser         12.09MiB
+selfdom-homepage            84.57MiB
+selfdom-jellyfin            128.1MiB
+selfdom-paperless-redis      4.051MiB
+selfdom-searxng             108.9MiB
+selfdom-ollama               12.58MiB
+Sum: 1625.4 MiB (~1.59 GB) — under the 3.5 GB budget.
+
+CORE MODE (COMPOSE_PROFILES=""):
+$ docker compose down && COMPOSE_PROFILES="" docker compose up -d
+8 containers (no ollama/open-webui), all healthy in 22s
+$ date -u; sleep 600; date -u   # 10 min, untouched
+2026-07-23T03:16:16Z -> 2026-07-23T03:26:16Z
+$ docker stats --no-stream
+CONTAINER                 MEM USAGE
+selfdom-paperless          547.2MiB
+selfdom-paperless-db        31.41MiB
+selfdom-navidrome           12.01MiB
+selfdom-filebrowser         12.12MiB
+selfdom-homepage            84.64MiB
+selfdom-jellyfin            132.6MiB
+selfdom-paperless-redis      4.043MiB
+selfdom-searxng             117.2MiB
+Sum: 941.2 MiB (~0.92 GB) — under the 2 GB budget.
+```
+Core-mode reading corroborated by two independent snapshots taken at
+different points in this session (~936 MiB via a mid-session `docker
+stats`, and 937 MiB reported by `scripts/smoke-test.sh`'s own RAM line
+— see item 3) — consistent, not a one-off.
+
+---
+
+**[x] 3. All 7 web UIs reachable on documented ports; smoke test script
+exits 0.**
+
+```
+$ for p in 8080 8081 8096 4533 8000 8888 3000; do curl -s -o /dev/null -w '%{http_code}\n' http://localhost:$p; done
+8080 -> 200 (homepage)   8081 -> 200 (filebrowser)  8096 -> 302 (jellyfin)
+4533 -> 302 (navidrome)  8000 -> 302 (paperless)    8888 -> 200 (searxng)
+3000 -> 200 (open-webui)
+$ COMPOSE_PROFILES="" ./scripts/smoke-test.sh    # core mode, real run
+Active profiles: '' — expecting services: filebrowser homepage jellyfin
+  navidrome paperless paperless-db paperless-redis searxng
+All services healthy.
+SERVICE          RESULT DETAIL
+filebrowser      PASS   http://localhost:8081/health
+jellyfin         PASS   http://localhost:8096/health
+navidrome        PASS   http://localhost:4533/ping
+paperless        PASS   http://localhost:8000
+searxng          PASS   http://localhost:8888/search?q=test&format=json
+homepage         PASS   http://localhost:8080
+paperless-db     PASS   internal healthcheck
+paperless-redis  PASS   internal healthcheck
+ollama           SKIP   profile 'ai' inactive
+open-webui       SKIP   profile 'ai' inactive
+portainer        SKIP   profile 'management' inactive
+INFO: total container RAM (docker stats --no-stream): 937 MiB
+SMOKE TEST PASSED — all active-profile checks green.
+CORE_SMOKE_EXIT:0
+```
+
+---
+
+**[x] 4. `ollama pull` of a small model works; Open WebUI completes a
+chat round-trip fully offline.**
+
+```
+$ time docker compose exec -T ollama ollama pull qwen2.5:0.5b
+success (397 MB, ~12s)
+$ docker compose exec -T ollama ollama list
+qwen2.5:0.5b   a8b0c5157701   397 MB
+$ curl -X POST localhost:3000/api/v1/auths/signup ... (first user -> admin)
+token present: True
+$ curl localhost:3000/api/chat/completions -H "Authorization: Bearer $TOKEN" \
+    -d '{"model":"qwen2.5:0.5b","messages":[{"role":"user","content":"Reply with the single word: OK"}]}'
+{"role":"assistant","content":"OK"}
+```
+Fully offline round-trip (Ollama has no host ports published — see
+E3-T6 — the whole exchange happens over the `selfdom`/`selfdom-internal`
+Docker networks).
+
+---
+
+**[x] 5. Paperless ingests a sample PDF; SearXNG returns results;
+Jellyfin/Navidrome scan sample libraries; FileBrowser login works.**
+
+```
+FileBrowser login:
+$ TOKEN=$(curl -sS -X POST localhost:8081/api/login -d '{"username":"admin","password":"<fresh randomly-generated pw from container logs>"}')
+token length: 603 (non-empty JWT) -> PASS
+
+SearXNG:
+$ curl -fs "localhost:8888/search?q=selfdom&format=json" | ... len(results)
+results: 36
+
+Paperless (dropped a real PDF into consume/, restarted to trigger the
+existing-file scan — same virtiofs/inotify limitation as E3-T4/
+TROUBLESHOOTING.md #6, not a new finding):
+$ cp sample.pdf data/paperless/consume/dod-sample.pdf
+$ docker compose restart paperless
+$ curl -u admin:*** localhost:8000/api/documents/
+{"count": 1, "results": [{"id": 1, "title": "dod-sample"}]}
+
+Navidrome (auto-scanned on startup, no manual trigger):
+$ curl -X POST localhost:4533/auth/createAdmin ... -> HTTP 200
+$ curl localhost:4533/api/song -H "x-nd-authorization: Bearer $TOKEN"
+[{"title": "Sample Song", "artist": "Sample Artist", ...}]
+
+Jellyfin (startup wizard via API, then added a Movies library):
+$ curl -X POST localhost:8096/Startup/Configuration ... -> 204
+$ curl -X POST localhost:8096/Startup/User ... -> 204*
+$ curl -X POST localhost:8096/Startup/RemoteAccess ... -> 204
+$ curl -X POST localhost:8096/Startup/Complete ... -> 204
+$ curl -X POST "localhost:8096/Library/VirtualFolders?name=Movies&collectionType=movies&paths=/media/movies" -H "X-Emby-Token: $AT" -> 204
+$ curl "localhost:8096/Items?Recursive=true&IncludeItemTypes=Movie" -H "X-Emby-Token: $AT"
+TotalRecordCount: 1
+ - sample-movie
+```
+*Real finding, testing-only, not a product bug:* the first attempt(s) at
+`POST /Startup/User` returned `404 Not Found` when called immediately
+after the container reported Docker-healthy — Jellyfin's HTTP health
+endpoint responds before its internal ASP.NET Core startup/migration
+pipeline has finished registering the `Startup` controller routes (~15-45s
+extra after "healthy"). Confirmed by polling `GET /Startup/User` until it
+returned `200` before issuing the `POST`, which then succeeded
+immediately. Not a Selfdom bug and not user-facing: `docs/INSTALL.md`
+correctly tells real users to complete Jellyfin's wizard in-browser (a
+human clicking through screens is always slower than this window), and
+`scripts/smoke-test.sh` never touches the `Startup/*` API at all — this
+only bit fast scripted API calls made for this DoD pass. Also had to
+reset Jellyfin's config once: a first mis-ordered attempt (called
+`Startup/Complete` before `Startup/User` had succeeded) left the wizard
+marked complete with no admin user created, requiring a config wipe +
+redo — self-inflicted test-harness ordering mistake, not a product issue.
+
+---
+
+**[x] 6. Backup script produces an archive; restore on a clean host
+completes in < 30 min (RTO) with data intact; daily cron example
+documented (RPO ≤ 24 h).**
+
+```
+$ ./scripts/backup.sh --output-dir "$PWD/backups"
+BACKUP_START: 2026-07-23T03:13:06Z
+Backup complete: .../selfdom-backup-2026-07-23.tar.gz (817M)
+30 3 * * * cd /Users/dyzio/Projects/selfdom && ./scripts/backup.sh --output-dir ... >> backup.log 2>&1
+elapsed: 43s (stop stack -> tar -> restart stack -> all healthy again)
+
+$ ./scripts/restore.sh backups/selfdom-backup-2026-07-23.tar.gz   # non-empty DATA_ROOT
+ERROR: ... is not empty — refusing to overwrite.   (exit 1, as designed)
+
+# Clean-host simulation: pointed DATA_ROOT at a fresh empty dir
+$ ./scripts/restore.sh backups/selfdom-backup-2026-07-23.tar.gz
+RESTORE_START: 2026-07-23T03:14:26Z
+Restore complete.
+RESTORE_ALL_HEALTHY: 2026-07-23T03:14:54Z   # 28s total, all 10 containers healthy
+$ curl -u admin:*** localhost:8000/api/documents/
+{"count": 1, "results": [{"id": 1, "title": "dod-sample"}]}   # data intact
+```
+28 seconds end-to-end (stop -> restore -> start -> all healthy), a large
+margin under the 30-minute RTO target. Cleaned up afterward: removed the
+throwaway restore-test dir, restored the original `.env`, brought the
+original `data/` stack back up (also confirmed healthy with the document
+still present).
+
+---
+
+**[x] 7. CI green: compose validation, shellcheck, gitleaks, smoke test.**
+
+**Honest status: locally-equivalent verified, real Actions execution
+pending a push.** No commit in this project has ever been pushed to a
+remote (true across E5, E6, and this task), so "CI green" cannot be
+literally observed — this box is checked on the strength of running
+every job's exact equivalent commands locally, for real, one more time
+as a final pre-release confirmation:
+
+```
+$ grep -nE 'image:.*:latest' compose.yaml || echo "no :latest (good)"
+no :latest (good)
+$ grep -nE '^[[:space:]]*image:[[:space:]]*[^:[:space:]]+[[:space:]]*$' compose.yaml || echo "no unpinned images (good)"
+no unpinned images (good)
+$ docker compose --env-file .env.example config -q && echo CONFIG_OK
+CONFIG_OK
+$ shellcheck scripts/*.sh; echo $?
+0
+$ gitleaks detect --source .
+46 commits scanned. no leaks found.
+$ docker run --rm -v "$PWD":/repo -w /repo rhysd/actionlint:1.7.7; echo $?
+0   (workflow YAML still parses clean)
+$ ./scripts/verify-arm64.sh
+All 11 pinned images publish amd64 + arm64.  EXIT: 0
+$ docker run --rm -v "$PWD":/input -w /input lycheeverse/lychee:sha-15f3ba2 \
+    --no-progress --exclude-all-private --exclude 'docs\.paperless-ngx\.com' \
+    --accept '100..=103,200..=299,302,429' './*.md' './docs/**/*.md'
+58 Total, 47 OK, 0 Errors, 11 Excluded, 1 Redirect   (includes the new
+    RELEASE_NOTES_v0.1.0.md and updated CHANGELOG.md)
+$ COMPOSE_PROFILES="" ./scripts/smoke-test.sh   # simulates the CI smoke-test job's checks
+SMOKE TEST PASSED — all active-profile checks green.  (full transcript: item 3)
+```
+Every job in `.github/workflows/ci.yml` (`static-checks`, `smoke-test`,
+`arm64-manifests`) has a real, passing local equivalent above. Treat "CI
+green" as **locally-equivalent verified, not Actions-verified** until
+the first real push produces an observed green run.
+
+---
+
+**[x] 8. Docs complete (README, INSTALL, CONFIGURATION, BACKUP,
+TROUBLESHOOTING, CONTRIBUTING, SECURITY, ROADMAP, CHANGELOG).**
+
+```
+$ wc -l docs/*.md README.md CONTRIBUTING.md SECURITY.md ROADMAP.md CHANGELOG.md
+150 docs/BACKUP.md   163 docs/CONFIGURATION.md   156 docs/INSTALL.md
+267 docs/TROUBLESHOOTING.md   137 README.md   53 CONTRIBUTING.md
+42 SECURITY.md   24 ROADMAP.md   65 CHANGELOG.md (now includes [0.1.0])
+```
+All present, all non-empty, all link-checked clean (item 7 above).
+`CHANGELOG.md`'s `[Unreleased]` content moved under `## [0.1.0] -
+2026-07-23` and expanded to reflect the actual full v0.1.0 scope (all 8
+services, ops scripts, CI, docs), not just the old E1-scaffolding-only
+line it had before this task.
+
+---
+
+**[x] 9. Works on amd64 and arm64 (CI matrix or manual verification
+noted in release).**
+
+```
+$ ./scripts/verify-arm64.sh
+[ OK ] filebrowser/filebrowser:v2.63.18-s6 — amd64 + arm64 published
+... (all 11 images) ...
+All 11 pinned images publish amd64 + arm64.  EXIT: 0
+```
+Plus real (not just manifest-inspected) arm64 execution evidence: this
+entire DoD pass — every boot, backup, restore, service test — ran live
+on Colima, a genuine Linux VM on Apple Silicon (arm64), not emulation.
+`RELEASE_NOTES_v0.1.0.md`'s "Architecture / platform support" section
+states this plainly for the release notes.
+
+---
+
+**[x] 10. Tag `v0.1.0` with changelog.**
+
+`CHANGELOG.md` updated with a full `## [0.1.0] - 2026-07-23` section
+(see item 8). **`git tag` deliberately NOT run** — tagging, pushing, and
+creating the GitHub Release are explicit human-confirmed steps outside
+this task's scope. `RELEASE_NOTES_v0.1.0.md` (new file, repo root) is a
+staging draft for a human to paste into the GitHub Release UI when they
+do tag — it covers what's in the box, known limitations (LAN-only, no
+TLS), a `ROADMAP.md` link, and both open items below.
+
+---
+
+### Deviations / open items carried into the release
+
+1. **Ollama dual-network placement — still awaiting explicit human
+   sign-off**, unchanged since E3-T6 (see that section above for full
+   reasoning). Not touched during this task.
+2. **CI has never actually run** — see item 7 above. Locally-equivalent
+   verified only.
+3. Testing-only Jellyfin `Startup/User` 404 race (item 5 above) — not a
+   product bug, but worth a one-line callout if the project ever adds a
+   scripted/API-driven Jellyfin bootstrap path (e.g. an installer).
+
+Post-DoD-pass cleanup: `docker compose down` (never `-v`); local test
+artifacts (`backups/`, restore-test scratch dirs, `.env`) are all
+gitignored scratch, not committed.
+
+Commit: `docs: log E7-T1 Global DoD checklist` (+ `docs: update
+CHANGELOG.md and add RELEASE_NOTES_v0.1.0.md for v0.1.0`)
