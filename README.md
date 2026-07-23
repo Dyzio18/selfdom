@@ -5,6 +5,7 @@
 **Your data. Your hardware. Your kingdom.**
 *One `docker compose up` to digital independence.*
 
+[![CI](https://github.com/Dyzio18/selfdom/actions/workflows/ci.yml/badge.svg)](https://github.com/Dyzio18/selfdom/actions/workflows/ci.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Docker Compose](https://img.shields.io/badge/docker-compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)

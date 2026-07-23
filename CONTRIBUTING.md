@@ -1,7 +1,9 @@
 # Contributing to Selfdom
 
 Thanks for considering a contribution. Selfdom's prime directive is
-**simplicity is a feature** — keep that in mind for every change.
+**simplicity is a feature** — keep that in mind for every change. By
+participating in this project you agree to abide by the
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Ground rules
 
