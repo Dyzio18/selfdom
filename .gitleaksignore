@@ -1,0 +1,14 @@
+# False positives allowlisted for gitleaks (read automatically from the
+# repo root by `gitleaks detect`, including the gitleaks-action used in
+# .github/workflows/ci.yml).
+#
+# 4727dd2...:PROGRESS.md:generic-api-key:733 — a FileBrowser
+# randomly-generated first-boot admin password, pasted into a Verify
+# transcript for docs/INSTALL.md (E6-T1). Not a real, live secret: it
+# belonged to a throwaway test container instance (a temporary DATA_ROOT
+# under ~/selfdom-clean-test, outside this repo, deleted after use) that
+# no longer exists. The current working copy of PROGRESS.md already
+# redacts the value (`<redacted-16-char-string>`); this entry only
+# suppresses the flag on the already-committed historical line so CI's
+# full-history gitleaks scan (fetch-depth: 0) stays green.
+4727dd2dfceaff984eb0b718e0f773d475a0463d:PROGRESS.md:generic-api-key:733

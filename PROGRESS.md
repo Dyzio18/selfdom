@@ -730,7 +730,7 @@ $ SMOKE_TIMEOUT=180 ./scripts/smoke-test.sh
 All services healthy. ... 10/10 PASS, ollama PASS "pulled qwen2.5:0.5b"
 SMOKE TEST PASSED
 $ docker compose logs filebrowser | grep 'randomly generated'
-User 'admin' initialized with randomly generated password: OqMz7MW82TfGILbL
+User 'admin' initialized with randomly generated password: <redacted-16-char-string>
 $ docker compose exec ollama ollama pull llama3.2   # README's documented model
 success (2.0 GB, ~42s)
 $ # signup via Open WebUI API (first account -> admin), then chat completion
