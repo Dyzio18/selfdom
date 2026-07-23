@@ -252,6 +252,29 @@ $ curl -u admin:*** localhost:8000/api/documents/
   E3-T2 debugging (unrelated to compose, pure test-harness friction).
 Commit: `1082a16`
 
+### E3-T5 — SearXNG (port 8888)
+**Status:** DONE
+**AC:** `SEARXNG_SECRET` from `.env`; shipped
+`config/searxng/settings.yml` with sane defaults; limiter enabled.
+**Verify:**
+```
+$ curl -fs "localhost:8888/search?q=test&format=json"
+HTTP:200, number_of_results field null but results count: 31, first: "Test"
+$ docker exec selfdom-searxng grep -A3 '^server:' /etc/searxng/settings.yml
+limiter: true
+$ docker exec selfdom-searxng sh -c 'echo $SEARXNG_SECRET'
+change-me   # (test value; confirms env var passthrough wiring works)
+```
+**Deviations:** upstream's default template ships `search.formats:
+[html]` only — added `json` explicitly since the plan's own Verify
+command requires `format=json`. `secret_key` stays as the literal
+placeholder text on disk even after `SEARXNG_SECRET` is set — this is
+upstream's documented, intentional behavior (env var overrides the
+loaded config in memory at startup, the file itself is never rewritten),
+not a wiring bug; confirmed by checking the env var is present in the
+running container.
+Commit: `61144a5`
+
 ## EPIC 2 — Core compose infrastructure
 
 ### E2-T1 — Networks & conventions
