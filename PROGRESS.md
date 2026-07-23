@@ -797,3 +797,50 @@ bug, but neither was previously documented anywhere; `docs/BACKUP.md` now
 calls both out explicitly under "What's backed up — and what isn't" so a
 migration doesn't silently lose secrets or media.
 Commit: `docs: add docs/BACKUP.md`
+
+### E6-T4 — `docs/TROUBLESHOOTING.md`
+**Status:** DONE
+**AC:** top 10 failure modes (port in use, permissions/PUID, low RAM +
+ollama, healthcheck timeouts) with fixes.
+**Verify (each fix's commands actually run, not just plausible-looking):**
+```
+$ sed -i '' "s|PAPERLESS_SECRET_KEY=.*|PAPERLESS_SECRET_KEY=change-me|" .env
+$ docker compose up -d paperless && docker compose logs paperless | grep ImproperlyConfigured
+django.core.exceptions.ImproperlyConfigured: PAPERLESS_SECRET_KEY is not set or is the default 'change-me' value...
+$ docker compose stop filebrowser && docker compose run --rm --entrypoint sh \
+    filebrowser -c "filebrowser -d /database/filebrowser.db users update admin --password newpassword123"
+$ docker compose start filebrowser && curl -X POST localhost:8081/api/login -d '...newpassword123...'
+HTTP 200   # password-reset fix verified working
+$ curl localhost:8080/api/services -H "Host: evil.example:8080"
+{"error":"Host validation failed. See logs for more details."}   # HOMEPAGE_ALLOWED_HOSTS repro confirmed
+$ docker compose exec paperless python3 -c "...; print([a for a in dir(settings) if 'POLL' in a])"
+CONSUMER_POLLING_INTERVAL   # confirms PAPERLESS_CONSUMER_POLLING_INTERVAL is real, matches E3-T4 note
+```
+Restored `PAPERLESS_SECRET_KEY` to its real value and confirmed `paperless`
+healthy again before moving on (see epic wrap-up below).
+**Deviations:** none from plan AC. Homepage's actual failure mode when
+tested live is slightly more specific than PROGRESS's E3-T7 note
+("`/api/services` returns a JSON `Host validation failed` error rather than
+literally swapping in different HTML") — documented the more precise,
+directly-observed behavior rather than the shorthand from E3-T7.
+Commit: `docs: add docs/TROUBLESHOOTING.md`
+
+### Epic 6 wrap-up
+Full stack confirmed healthy and `.env` restored to its pre-epic state
+after all live testing:
+```
+$ docker compose ps --format '{{.Name}} {{.Status}}'
+all 10 containers Up ... (healthy)
+$ docker compose config -q; echo $?
+0
+$ docker run --rm -v "$PWD":/input -w /input lycheeverse/lychee:sha-15f3ba2 \
+    --no-progress --exclude-all-private --exclude 'docs\.paperless-ngx\.com' \
+    --accept '100..=103,200..=299,302,429' './*.md' './docs/**/*.md'
+55 Total, 44 OK, 0 Errors, 11 Excluded, 1 Redirect
+$ shellcheck scripts/*.sh; echo $?
+0
+$ gitleaks detect --source .   # git-tracked history only
+41 commits scanned, no leaks found
+```
+Throwaway test directories (`~/selfdom-clean-test`, `~/selfdom-migrated-host`)
+removed after use; nothing under those paths was ever git-tracked.
