@@ -744,3 +744,27 @@ CI/smoke-test actually uses, for RAM-constrained hosts) as first-model
 options, rather than picking only one — avoids contradicting README while
 staying honest about what's cheapest to test with.
 Commit: `docs: add docs/INSTALL.md`
+
+### E6-T2 — `docs/CONFIGURATION.md`
+**Status:** DONE
+**AC:** every `.env` var; Compose profiles (`ai` default, core mode,
+`management` + docker.sock warning); telemetry switches per service (G13);
+optional GPU for Ollama, HW-accel for Jellyfin, OCR languages.
+**Verify:**
+```
+$ diff <(grep -oE '^[A-Z_]+=' .env.example | tr -d '=') \
+       <(grep -oE '^\| `[A-Z_]+`' docs/CONFIGURATION.md | grep -oE '[A-Z_]+')
+(empty — all 13 .env.example vars documented, none invented)
+$ grep -c 'root-equivalent host access' docs/CONFIGURATION.md
+1   # explicit docker.sock warning present (BRD NFR-S5, forward-referenced
+    # at E3-T8)
+$ grep -A2 'ANONYMIZED_TELEMETRY\|SCARF_NO_ANALYTICS\|no-analytics' docs/CONFIGURATION.md
+(all 4 G13 switches listed with exact compose.yaml location)
+```
+Live-verified the two forward-referenced facts before writing them: Ollama
+GPU opt-in points at `https://github.com/ollama/ollama/blob/main/docs/gpu.mdx`
+(confirmed 200, not the stale `docker.md` path which 404s — upstream
+renamed its docs to `.mdx`); Jellyfin hardware-acceleration doc link
+confirmed reachable.
+**Deviations:** none from plan AC.
+Commit: `docs: add docs/CONFIGURATION.md`
