@@ -1,0 +1,23 @@
+# Secrets / local config
+.env
+
+# Persistent data (bind-mounted DATA_ROOT/MEDIA_ROOT when located in-repo)
+data/
+media/
+
+# Backups
+*.tar.gz
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# Editor junk
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Agent operator instructions (not project content)
+/prompt
