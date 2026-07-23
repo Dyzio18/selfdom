@@ -356,6 +356,32 @@ $ curl -s localhost:8080/api/services
   paths instead.
 Commit: `2cef941`
 
+### E3-T8 — Portainer CE (optional, profile `management`, port 9443)
+**Status:** DONE
+**AC:** guarded by `profiles: ["management"]`; publishes 9443 only;
+mounts `docker.sock`; analytics disabled and documented;
+`docs/CONFIGURATION.md` carries the docker.sock warning.
+**Verify:**
+```
+$ docker compose up -d      # default (.env COMPOSE_PROFILES=ai)
+10 services started, no portainer container
+$ COMPOSE_PROFILES=ai,management docker compose up -d
+selfdom-portainer ... Up (healthy)
+$ curl -kfs https://localhost:9443 -o /dev/null -w "HTTP:%{http_code}\n"
+HTTP:200
+$ docker compose --profile management config   # portainer block
+ports: [{mode: ingress, target: 9443, published: "9443"}]   # no 8000
+```
+**Deviations:** the plain `portainer/portainer-ce:2.39.5` image ships
+no shell at all (inspected the exported filesystem — only the static
+binary, SSL certs, and web assets; no `/bin`, no `sh`), making a
+compose `healthcheck:` (G5) technically impossible. Switched to the
+`-alpine` variant (same Portainer CE, confirmed multi-arch) which
+ships `sh`+`wget`. `docs/CONFIGURATION.md`'s docker.sock warning is a
+forward reference — will be written in E6-T2, tracked here so it
+isn't dropped.
+Commit: `2cc3082`
+
 ## EPIC 2 — Core compose infrastructure
 
 ### E2-T1 — Networks & conventions
